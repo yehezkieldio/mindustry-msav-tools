@@ -1,0 +1,10 @@
+[target.'cfg(target_os = "linux")']
+linker = "clang"
+rustflags = [
+	"-C", "link-arg=-fuse-ld=mold",
+	"-C", "link-arg=-Wl,--gc-sections",
+	"-C", "link-arg=-Wl,--icf=all",
+]
+
+[target.'cfg(target_os = "windows")']
+# Intentionally use Cargo's default MSVC toolchain settings.
