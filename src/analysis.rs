@@ -40,15 +40,14 @@ pub fn parse_file(
     let parsed = read_msav(path)?;
     let mut warnings = Vec::new();
     let meta = parsed
-        .regions
-        .first()
-        .map(|region| read_string_map(&region.data))
+        .region_data(0)
+        .map(read_string_map)
         .transpose()?
         .unwrap_or_default();
 
     let mut content = ContentReport::default();
-    if let Some(region) = parsed.regions.get(1) {
-        match read_content_header(&region.data) {
+    if let Some(region) = parsed.region_data(1) {
+        match read_content_header(region) {
             Ok(parsed) => content = parsed,
             Err(err) => warnings.push(format!("content header: {err:#}")),
         }
@@ -59,7 +58,8 @@ pub fn parse_file(
         _ => None,
     };
 
-    let map = find_map_region(parsed.version, &parsed.regions, &content, &mut warnings);
+    let region_views = parsed.region_views();
+    let map = find_map_region(parsed.version, &region_views, &content, &mut warnings);
 
     Ok(MsavReport {
         path: path.display().to_string(),
@@ -72,7 +72,7 @@ pub fn parse_file(
             .map(|region| RegionReport {
                 label: region.label.clone(),
                 offset: region.offset,
-                length: region.data.len(),
+                length: region.len(),
             })
             .collect(),
         meta,

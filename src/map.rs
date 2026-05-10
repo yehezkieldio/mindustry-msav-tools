@@ -4,7 +4,7 @@ use serde::Serialize;
 use crate::{
     binary::Reader,
     content::ContentReport,
-    msav::{Region, expected_region_names},
+    msav::{RegionView, expected_region_names},
 };
 
 const MAX_REASONABLE_TILES: usize = 2_000_000;
@@ -36,7 +36,7 @@ pub struct CountEntry {
 
 pub fn find_map_region(
     version: i32,
-    regions: &[Region],
+    regions: &[RegionView<'_>],
     content: &ContentReport,
     warnings: &mut Vec<String>,
 ) -> Option<MapReport> {
@@ -46,7 +46,7 @@ pub fn find_map_region(
         .and_then(|index| regions.get(index));
 
     if let Some(region) = preferred {
-        match parse_map_region(version, region, content) {
+        match parse_map_region(version, *region, content) {
             Ok(map) => return Some(map),
             Err(err) => warnings.push(format!(
                 "{} is not a parsed map region: {err}",
@@ -61,7 +61,7 @@ pub fn find_map_region(
         {
             continue;
         }
-        match parse_map_region(version, region, content) {
+        match parse_map_region(version, *region, content) {
             Ok(map) => return Some(map),
             Err(err) => warnings.push(format!(
                 "{} is not a parsed map region: {err}",
@@ -74,10 +74,10 @@ pub fn find_map_region(
 
 pub fn parse_map_region(
     version: i32,
-    region: &Region,
+    region: RegionView<'_>,
     content: &ContentReport,
 ) -> Result<MapReport> {
-    let mut input = Reader::new(&region.data);
+    let mut input = Reader::new(region.data);
     let width = input.u16()?;
     let height = input.u16()?;
     let tiles = width as usize * height as usize;
@@ -93,7 +93,7 @@ pub fn parse_map_region(
     }
 
     Ok(MapReport {
-        region_label: region.label.clone(),
+        region_label: region.label.to_string(),
         width,
         height,
         tiles,
@@ -292,13 +292,13 @@ mod tests {
         write_i16(&mut data, 0);
         write_i16(&mut data, 0);
         data.push(1);
-        let region = Region {
-            label: "map".to_string(),
+        let region = RegionView {
+            label: "map",
             offset: 0,
-            data,
+            data: &data,
         };
 
-        let error = parse_map_region(7, &region, &ContentReport::default())
+        let error = parse_map_region(7, region, &ContentReport::default())
             .unwrap_err()
             .to_string();
 
@@ -317,14 +317,14 @@ mod tests {
         data.push(0);
         data.push(1);
 
-        let region = Region {
-            label: "map".to_string(),
+        let region = RegionView {
+            label: "map",
             offset: 0,
-            data,
+            data: &data,
         };
         let content = block_content(&["air", "stone", "copper-wall"]);
 
-        let report = parse_map_region(10, &region, &content).unwrap();
+        let report = parse_map_region(10, region, &content).unwrap();
 
         assert_eq!(report.width, 2);
         assert_eq!(report.height, 1);
@@ -347,13 +347,13 @@ mod tests {
         data.push(0);
         data.push(99);
 
-        let region = Region {
-            label: "extra_0".to_string(),
+        let region = RegionView {
+            label: "extra_0",
             offset: 0,
-            data,
+            data: &data,
         };
 
-        let error = parse_map_region(10, &region, &ContentReport::default())
+        let error = parse_map_region(10, region, &ContentReport::default())
             .unwrap_err()
             .to_string();
 
