@@ -265,15 +265,33 @@ impl IdCounts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::binary::write_u16;
+    use crate::{
+        binary::{write_u16, write_utf},
+        content::read_content_header,
+    };
+
+    fn write_i16(out: &mut Vec<u8>, value: i16) {
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+
+    fn block_content(names: &[&str]) -> ContentReport {
+        let mut data = Vec::new();
+        data.push(1);
+        data.push(1);
+        write_u16(&mut data, names.len().try_into().unwrap());
+        for name in names {
+            write_utf(&mut data, name).unwrap();
+        }
+        read_content_header(&data).unwrap()
+    }
 
     #[test]
     fn rejects_floor_runs_that_overflow_tile_count() {
         let mut data = Vec::new();
         write_u16(&mut data, 1);
         write_u16(&mut data, 1);
-        write_u16(&mut data, 0);
-        write_u16(&mut data, 0);
+        write_i16(&mut data, 0);
+        write_i16(&mut data, 0);
         data.push(1);
         let region = Region {
             label: "map".to_string(),
@@ -286,5 +304,85 @@ mod tests {
             .to_string();
 
         assert!(error.contains("floor RLE overflows"));
+    }
+
+    #[test]
+    fn map_counts_use_dense_ids_and_embedded_block_names() {
+        let mut data = Vec::new();
+        write_u16(&mut data, 2);
+        write_u16(&mut data, 1);
+        write_i16(&mut data, 1);
+        write_i16(&mut data, 0);
+        data.push(1);
+        write_i16(&mut data, 2);
+        data.push(0);
+        data.push(1);
+
+        let region = Region {
+            label: "map".to_string(),
+            offset: 0,
+            data,
+        };
+        let content = block_content(&["air", "stone", "copper-wall"]);
+
+        let report = parse_map_region(10, &region, &content).unwrap();
+
+        assert_eq!(report.width, 2);
+        assert_eq!(report.height, 1);
+        assert_eq!(report.floors[0].name, "stone");
+        assert_eq!(report.floors[0].count, 2);
+        assert_eq!(report.blocks[0].name, "copper-wall");
+        assert_eq!(report.blocks[0].count, 2);
+    }
+
+    #[test]
+    fn rejects_structurally_plausible_map_prefix_with_trailing_bytes() {
+        let mut data = Vec::new();
+        write_u16(&mut data, 1);
+        write_u16(&mut data, 1);
+        write_i16(&mut data, 0);
+        write_i16(&mut data, 0);
+        data.push(0);
+        write_i16(&mut data, 0);
+        data.push(0);
+        data.push(0);
+        data.push(99);
+
+        let region = Region {
+            label: "extra_0".to_string(),
+            offset: 0,
+            data,
+        };
+
+        let error = parse_map_region(10, &region, &ContentReport::default())
+            .unwrap_err()
+            .to_string();
+
+        assert!(error.contains("trailing bytes"));
+    }
+
+    #[test]
+    fn id_counts_handle_dense_positive_ids_and_rare_negative_ids() {
+        let mut counts = IdCounts::default();
+        counts.add(4, 2);
+        counts.add(1, 3);
+        counts.add(-1, 5);
+        counts.add(4, 7);
+
+        let mut entries = counts.into_entries(Some(&[
+            "air".to_string(),
+            "stone".to_string(),
+            "unused".to_string(),
+            "unused".to_string(),
+            "scrap-wall".to_string(),
+        ]));
+        entries.sort_by_key(|entry| entry.id);
+
+        assert_eq!(entries[0].id, -1);
+        assert_eq!(entries[0].count, 5);
+        assert_eq!(entries[1].name, "stone");
+        assert_eq!(entries[1].count, 3);
+        assert_eq!(entries[2].name, "scrap-wall");
+        assert_eq!(entries[2].count, 9);
     }
 }

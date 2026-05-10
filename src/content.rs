@@ -202,4 +202,15 @@ mod tests {
         assert_eq!(reparsed.sections[0].names, ["mace"]);
         assert_eq!(reparsed.sections[1].type_name, "item");
     }
+
+    #[test]
+    fn content_report_serializes_legacy_json_shape_from_sections() {
+        let report = read_content_header(&sample_header()).unwrap();
+
+        let value = serde_json::to_value(&report).unwrap();
+
+        assert_eq!(value["mapped_types"], 2);
+        assert_eq!(value["types"]["unit"], serde_json::json!(["dagger"]));
+        assert_eq!(value["types"]["item"], serde_json::json!(["copper", "lead"]));
+    }
 }
