@@ -1,4 +1,4 @@
-# mindustry-msav-parser
+# mindustry-msav-tools
 
 Standalone Rust CLI for inspecting Mindustry `.msav` map/save files without opening
 Mindustry.
