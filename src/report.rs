@@ -39,10 +39,10 @@ pub fn print_report(report: &MsavReport, top: usize) {
         );
     }
 
-    if !report.content.types.is_empty() {
+    if !report.content.sections().is_empty() {
         println!("  content header:");
-        for (type_name, names) in &report.content.types {
-            println!("    {type_name}: {}", names.len());
+        for section in report.content.sections() {
+            println!("    {}: {}", section.type_name(), section.names().len());
         }
     }
 

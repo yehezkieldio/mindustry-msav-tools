@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use anyhow::{Result, bail};
 use serde::Serialize;
 
@@ -90,6 +88,9 @@ pub fn parse_map_region(
     let (floors, ores) = read_floor_overlay_pass(&mut input, tiles)?;
     let (blocks, building_chunks, non_building_entity_chunks, data_tiles) =
         read_block_pass(&mut input, version, tiles)?;
+    if input.remaining() != 0 {
+        bail!("map region has {} trailing bytes", input.remaining());
+    }
 
     Ok(MapReport {
         region_label: region.label.clone(),
@@ -109,9 +110,9 @@ pub fn parse_map_region(
 fn read_floor_overlay_pass(
     input: &mut Reader<'_>,
     tiles: usize,
-) -> Result<(BTreeMap<i16, usize>, BTreeMap<i16, usize>)> {
-    let mut floors = BTreeMap::<i16, usize>::new();
-    let mut ores = BTreeMap::<i16, usize>::new();
+) -> Result<(IdCounts, IdCounts)> {
+    let mut floors = IdCounts::default();
+    let mut ores = IdCounts::default();
     let mut consumed = 0usize;
 
     while consumed < tiles {
@@ -121,9 +122,9 @@ fn read_floor_overlay_pass(
         if consumed + run > tiles {
             bail!("floor RLE overflows tile count");
         }
-        *floors.entry(floor).or_default() += run;
+        floors.add(floor, run);
         if ore != 0 {
-            *ores.entry(ore).or_default() += run;
+            ores.add(ore, run);
         }
         consumed += run;
     }
@@ -135,8 +136,8 @@ fn read_block_pass(
     input: &mut Reader<'_>,
     version: i32,
     tiles: usize,
-) -> Result<(BTreeMap<i16, usize>, usize, usize, usize)> {
-    let mut blocks = BTreeMap::<i16, usize>::new();
+) -> Result<(IdCounts, usize, usize, usize)> {
+    let mut blocks = IdCounts::default();
     let mut building_chunks = 0usize;
     let mut non_building_entity_chunks = 0usize;
     let mut data_tiles = 0usize;
@@ -159,7 +160,7 @@ fn read_block_pass(
             is_center = input.bool()?;
         }
 
-        *blocks.entry(block).or_default() += 1;
+        blocks.add(block, 1);
         consumed += 1;
 
         if had_entity {
@@ -179,7 +180,7 @@ fn read_block_pass(
             if consumed + run_extra > tiles {
                 bail!("block RLE overflows tile count");
             }
-            *blocks.entry(block).or_default() += run_extra;
+            blocks.add(block, run_extra);
             consumed += run_extra;
         }
     }
@@ -201,25 +202,64 @@ fn skip_building_chunk(input: &mut Reader<'_>, version: i32) -> Result<usize> {
 }
 
 fn top_counts(
-    counts: BTreeMap<i16, usize>,
+    counts: IdCounts,
     content: &ContentReport,
     content_type: &str,
 ) -> Vec<CountEntry> {
     let names = content.names_for(content_type);
-    let mut entries: Vec<_> = counts
-        .into_iter()
-        .map(|(id, count)| CountEntry {
-            id,
-            name: usize::try_from(id)
-                .ok()
-                .and_then(|index| names.and_then(|values| values.get(index)))
-                .cloned()
-                .unwrap_or_else(|| format!("#{id}")),
-            count,
-        })
-        .collect();
+    let mut entries = counts.into_entries(names);
     entries.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
     entries
+}
+
+#[derive(Default)]
+struct IdCounts {
+    positive: Vec<usize>,
+    negative: Vec<(i16, usize)>,
+}
+
+impl IdCounts {
+    fn add(&mut self, id: i16, count: usize) {
+        if let Ok(index) = usize::try_from(id) {
+            if self.positive.len() <= index {
+                self.positive.resize(index + 1, 0);
+            }
+            self.positive[index] += count;
+            return;
+        }
+
+        match self.negative.iter_mut().find(|(existing, _)| *existing == id) {
+            Some((_, total)) => *total += count,
+            None => self.negative.push((id, count)),
+        }
+    }
+
+    fn into_entries(self, names: Option<&[String]>) -> Vec<CountEntry> {
+        let mut entries = Vec::with_capacity(
+            self.positive.iter().filter(|&&count| count != 0).count() + self.negative.len(),
+        );
+
+        entries.extend(self.positive.into_iter().enumerate().filter_map(
+            |(id, count)| {
+                (count != 0).then(|| CountEntry {
+                    id: id as i16,
+                    name: names
+                        .and_then(|values| values.get(id))
+                        .cloned()
+                        .unwrap_or_else(|| format!("#{id}")),
+                    count,
+                })
+            },
+        ));
+
+        entries.extend(self.negative.into_iter().map(|(id, count)| CountEntry {
+            id,
+            name: format!("#{id}"),
+            count,
+        }));
+
+        entries
+    }
 }
 
 #[cfg(test)]

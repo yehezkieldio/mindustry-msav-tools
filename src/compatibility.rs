@@ -41,14 +41,15 @@ pub fn check_compatibility(
     content: &ContentReport,
 ) -> CompatibilityReport {
     let mut missing = BTreeMap::new();
-    for (type_name, names) in &content.types {
-        let unresolved: Vec<_> = names
+    for section in content.sections() {
+        let unresolved: Vec<_> = section
+            .names()
             .iter()
             .filter(|name| !is_known_content_name(name, available_content))
             .cloned()
             .collect();
         if !unresolved.is_empty() {
-            missing.insert(type_name.clone(), unresolved);
+            missing.insert(section.type_name().to_string(), unresolved);
         }
     }
 

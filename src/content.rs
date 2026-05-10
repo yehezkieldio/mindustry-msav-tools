@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Serialize, ser::SerializeStruct};
 
 use crate::binary::{Reader, write_u16, write_utf};
 
@@ -26,24 +26,64 @@ pub const CONTENT_TYPES: [&str; 18] = [
     "unitStance",
 ];
 
-#[derive(Debug, Clone, Default, Serialize)]
+#[derive(Debug, Clone, Default)]
 pub struct ContentReport {
-    pub mapped_types: usize,
-    pub types: BTreeMap<String, Vec<String>>,
-    #[serde(skip)]
     sections: Vec<ContentSection>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct ContentSection {
+pub struct ContentSection {
     type_id: u8,
     type_name: String,
     names: Vec<String>,
 }
 
 impl ContentReport {
+    pub fn mapped_types(&self) -> usize {
+        self.sections.len()
+    }
+
+    pub fn sections(&self) -> &[ContentSection] {
+        &self.sections
+    }
+
     pub fn names_for(&self, content_type: &str) -> Option<&[String]> {
-        self.types.get(content_type).map(Vec::as_slice)
+        self.sections
+            .iter()
+            .find(|section| section.type_name == content_type)
+            .map(|section| section.names.as_slice())
+    }
+}
+
+impl ContentSection {
+    pub fn type_id(&self) -> u8 {
+        self.type_id
+    }
+
+    pub fn type_name(&self) -> &str {
+        &self.type_name
+    }
+
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+}
+
+impl Serialize for ContentReport {
+    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        let mut state = serializer.serialize_struct("ContentReport", 2)?;
+        state.serialize_field("mapped_types", &self.mapped_types())?;
+
+        let types = self
+            .sections
+            .iter()
+            .map(|section| (section.type_name.as_str(), section.names.as_slice()))
+            .collect::<BTreeMap<_, _>>();
+        state.serialize_field("types", &types)?;
+        state.end()
     }
 }
 
@@ -51,8 +91,6 @@ pub fn read_content_header(data: &[u8]) -> Result<ContentReport> {
     let mut input = Reader::new(data);
     let mapped = input.u8()? as usize;
     let mut report = ContentReport {
-        mapped_types: mapped,
-        types: BTreeMap::new(),
         sections: Vec::with_capacity(mapped),
     };
 
@@ -69,7 +107,6 @@ pub fn read_content_header(data: &[u8]) -> Result<ContentReport> {
             names.push(input.utf()?);
         }
 
-        report.types.insert(type_name.clone(), names.clone());
         report.sections.push(ContentSection {
             type_id,
             type_name,
