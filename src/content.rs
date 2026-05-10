@@ -211,6 +211,9 @@ mod tests {
 
         assert_eq!(value["mapped_types"], 2);
         assert_eq!(value["types"]["unit"], serde_json::json!(["dagger"]));
-        assert_eq!(value["types"]["item"], serde_json::json!(["copper", "lead"]));
+        assert_eq!(
+            value["types"]["item"],
+            serde_json::json!(["copper", "lead"])
+        );
     }
 }

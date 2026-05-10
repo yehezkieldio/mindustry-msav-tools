@@ -107,10 +107,7 @@ pub fn parse_map_region(
     })
 }
 
-fn read_floor_overlay_pass(
-    input: &mut Reader<'_>,
-    tiles: usize,
-) -> Result<(IdCounts, IdCounts)> {
+fn read_floor_overlay_pass(input: &mut Reader<'_>, tiles: usize) -> Result<(IdCounts, IdCounts)> {
     let mut floors = IdCounts::default();
     let mut ores = IdCounts::default();
     let mut consumed = 0usize;
@@ -201,11 +198,7 @@ fn skip_building_chunk(input: &mut Reader<'_>, version: i32) -> Result<usize> {
     }
 }
 
-fn top_counts(
-    counts: IdCounts,
-    content: &ContentReport,
-    content_type: &str,
-) -> Vec<CountEntry> {
+fn top_counts(counts: IdCounts, content: &ContentReport, content_type: &str) -> Vec<CountEntry> {
     let names = content.names_for(content_type);
     let mut entries = counts.into_entries(names);
     entries.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
@@ -228,7 +221,11 @@ impl IdCounts {
             return;
         }
 
-        match self.negative.iter_mut().find(|(existing, _)| *existing == id) {
+        match self
+            .negative
+            .iter_mut()
+            .find(|(existing, _)| *existing == id)
+        {
             Some((_, total)) => *total += count,
             None => self.negative.push((id, count)),
         }
@@ -239,18 +236,20 @@ impl IdCounts {
             self.positive.iter().filter(|&&count| count != 0).count() + self.negative.len(),
         );
 
-        entries.extend(self.positive.into_iter().enumerate().filter_map(
-            |(id, count)| {
-                (count != 0).then(|| CountEntry {
+        entries.extend(
+            self.positive
+                .into_iter()
+                .enumerate()
+                .filter(|(_, count)| *count != 0)
+                .map(|(id, count)| CountEntry {
                     id: id as i16,
                     name: names
                         .and_then(|values| values.get(id))
                         .cloned()
                         .unwrap_or_else(|| format!("#{id}")),
                     count,
-                })
-            },
-        ));
+                }),
+        );
 
         entries.extend(self.negative.into_iter().map(|(id, count)| CountEntry {
             id,
